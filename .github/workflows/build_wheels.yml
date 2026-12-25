@@ -255,7 +255,7 @@ jobs:
               f"Wheel exceeds 25 MiB budget: {whl.name} ({whl.stat().st_size} bytes)"
           )
           allow = re.compile(
-              r"^(PyFishPack/([^/]+\.py|fishpack[^/]*|_dummy[^/]*|\.dylibs/.*)|PyFishPack\.libs/.*|[Pp]y[Ff]ish[Pp]ack-[^/]+\.dist-info/.+)$"
+              r"^(PyFishPack/([^/]+\.py|fishpack[^/]*|_dummy[^/]*|\.dylibs/[^/]+\.dylib)|[Pp]y[Ff]ish[Pp]ack\.libs/([^/]+\.(so(\.[^/]+)*|dll)|\.load-order-[^/]+)|[Pp]y[Ff]ish[Pp]ack-[^/]+\.dist-info/.+)$"
           )
           forbidden_suffixes = (".f90", ".c", ".pyf", ".f", ".o", ".pyc")
           ext_suffix = ".pyd" if os.environ["PLAT_TAG"] == "win_amd64" else ".so"
@@ -369,7 +369,7 @@ jobs:
               "win_amd64": "*win_amd64*.whl",
           }
           allow = re.compile(
-              r"^(PyFishPack/([^/]+\.py|fishpack[^/]*|_dummy[^/]*|\.dylibs/.*)|PyFishPack\.libs/.*|[Pp]y[Ff]ish[Pp]ack-[^/]+\.dist-info/.+)$"
+              r"^(PyFishPack/([^/]+\.py|fishpack[^/]*|_dummy[^/]*|\.dylibs/[^/]+\.dylib)|[Pp]y[Ff]ish[Pp]ack\.libs/([^/]+\.(so(\.[^/]+)*|dll)|\.load-order-[^/]+)|[Pp]y[Ff]ish[Pp]ack-[^/]+\.dist-info/.+)$"
           )
           forbidden_suffixes = (".f90", ".c", ".pyf", ".f", ".o", ".pyc")
           max_bytes = 25 * 1024 * 1024

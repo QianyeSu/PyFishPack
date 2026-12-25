@@ -199,7 +199,7 @@ jobs:
 
           whl = next(pathlib.Path("dist").glob("*.whl"))
           allow = re.compile(
-              r"^(PyFishPack/([^/]+\.py|fishpack[^/]*|_dummy[^/]*)|[Pp]y[Ff]ish[Pp]ack-[^/]+\.dist-info/.+)$"
+              r"^(PyFishPack/([^/]+\.py|fishpack[^/]*|_dummy[^/]*|\.dylibs/[^/]+\.dylib)|[Pp]y[Ff]ish[Pp]ack\.libs/([^/]+\.(so(\.[^/]+)*|dll)|\.load-order-[^/]+)|[Pp]y[Ff]ish[Pp]ack-[^/]+\.dist-info/.+)$"
           )
           forbidden_suffixes = (".f90", ".c", ".pyf", ".f", ".o", ".pyc")
           with zipfile.ZipFile(whl) as zf:
@@ -237,7 +237,7 @@ jobs:
 
           whl = next(pathlib.Path("dist").glob("*.whl"))
           allow = re.compile(
-              r"^(PyFishPack/([^/]+\.py|fishpack[^/]*|_dummy[^/]*)|PyFishPack\.libs/.*|[Pp]y[Ff]ish[Pp]ack-[^/]+\.dist-info/.+)$"
+              r"^(PyFishPack/([^/]+\.py|fishpack[^/]*|_dummy[^/]*|\.dylibs/[^/]+\.dylib)|[Pp]y[Ff]ish[Pp]ack\.libs/([^/]+\.(so(\.[^/]+)*|dll)|\.load-order-[^/]+)|[Pp]y[Ff]ish[Pp]ack-[^/]+\.dist-info/.+)$"
           )
           forbidden_suffixes = (".f90", ".c", ".pyf", ".f", ".o", ".pyc")
           with zipfile.ZipFile(whl) as zf:
