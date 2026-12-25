@@ -132,11 +132,13 @@ jobs:
           test -n "${CXX_BIN}"
           test -n "${F_BIN}"
           echo "${GCC_BIN_DIR}" >> "$GITHUB_PATH"
-          echo "CC=${C_BIN}" >> "$GITHUB_ENV"
-          echo "CXX=${CXX_BIN}" >> "$GITHUB_ENV"
-          echo "FC=${F_BIN}" >> "$GITHUB_ENV"
-          echo "F77=${F_BIN}" >> "$GITHUB_ENV"
-          echo "F90=${F_BIN}" >> "$GITHUB_ENV"
+          {
+            echo "CC=${C_BIN}"
+            echo "CXX=${CXX_BIN}"
+            echo "FC=${F_BIN}"
+            echo "F77=${F_BIN}"
+            echo "F90=${F_BIN}"
+          } >> "$GITHUB_ENV"
 
       - name: Install Windows MSYS2 toolchain
         if: runner.os == 'Windows'
@@ -213,6 +215,7 @@ jobs:
           print(f"Verified wheel: {whl.name}")
           PY
           python -B -m pip install --no-deps --force-reinstall dist/*.whl
+          mv PyFishPack _PyFishPack_src
 
       - name: Build and verify wheel (Windows)
         if: runner.os == 'Windows'
@@ -227,7 +230,7 @@ jobs:
           $rawWhl = (Get-ChildItem dist-raw\*.whl | Select-Object -First 1).FullName
           python -B -m delvewheel repair --add-path "$env:UCRT_BIN" -w dist $rawWhl
           $whl = (Get-ChildItem dist\*.whl | Select-Object -First 1).FullName
-          python -B - <<'PY'
+          @'
           import pathlib
           import re
           import zipfile
@@ -248,8 +251,9 @@ jobs:
                   assert allow.match(name), f"Disallowed wheel entry in {whl.name}: {name}"
                   assert not name.endswith(forbidden_suffixes) and "meson.build" not in name and "__pycache__" not in name
           print(f"Verified wheel: {whl.name}")
-          PY
+          '@ | python -B -
           python -B -m pip install --no-deps --force-reinstall $whl
+          Rename-Item PyFishPack _PyFishPack_src
 
       - name: Run pytest and backend verification
         run: |

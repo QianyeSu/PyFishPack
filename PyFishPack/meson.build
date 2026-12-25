@@ -56,7 +56,7 @@ openmp_dependencies = []
 openmp_fortran_args = []
 openmp_c_args = []
 openmp_link_args = []
-if is_gcc_toolchain
+if is_gcc_toolchain and host_system != 'windows'
     openmp_dep = dependency('openmp', required: false)
     if openmp_dep.found()
         openmp_dependencies += openmp_dep

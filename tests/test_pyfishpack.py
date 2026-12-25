@@ -166,15 +166,14 @@ def test_fftpack_spectral_transform_roundtrip() -> None:
 def test_equation_inversions_numpy() -> None:
     ny, nx = 24, 28
     dy, dx = 1.2, 0.8
-    y = np.arange(ny, dtype=np.float64)[:, None]
-    x = np.arange(nx, dtype=np.float64)[None, :]
-    exact = np.sin(math.pi * y / (ny - 1.0)) * np.sin(math.pi * x / (nx - 1.0))
-    rhs = np.zeros_like(exact)
-    rhs[1:-1, 1:-1] = (
-        exact[2:, 1:-1] - 2.0 * exact[1:-1, 1:-1] + exact[:-2, 1:-1]
-    ) / (dy * dy) + (
-        exact[1:-1, 2:] - 2.0 * exact[1:-1, 1:-1] + exact[1:-1, :-2]
-    ) / (dx * dx)
+    y = np.arange(1, ny + 1, dtype=np.float64)[:, None]
+    x = np.arange(1, nx + 1, dtype=np.float64)[None, :]
+    exact = np.sin(math.pi * y / (ny + 1.0)) * np.sin(math.pi * x / (nx + 1.0))
+    rhs = -2.0 * exact / (dy * dy) - 2.0 * exact / (dx * dx)
+    rhs[1:, :] += exact[:-1, :] / (dy * dy)
+    rhs[:-1, :] += exact[1:, :] / (dy * dy)
+    rhs[:, 1:] += exact[:, :-1] / (dx * dx)
+    rhs[:, :-1] += exact[:, 1:] / (dx * dx)
 
     solved = PyFishPack.invert_Poisson(rhs, spacing=(dy, dx))
     assert np.allclose(solved, exact, atol=1e-10)

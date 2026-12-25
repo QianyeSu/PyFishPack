@@ -137,11 +137,13 @@ jobs:
           test -n "${FC_BIN}"
 
           echo "${GCC_BIN_DIR}" >> "$GITHUB_PATH"
-          echo "MACOS_CC=${CC_BIN}" >> "$GITHUB_ENV"
-          echo "MACOS_CXX=${CXX_BIN}" >> "$GITHUB_ENV"
-          echo "MACOS_FC=${FC_BIN}" >> "$GITHUB_ENV"
-          echo "MACOS_F77=${FC_BIN}" >> "$GITHUB_ENV"
-          echo "MACOS_F90=${FC_BIN}" >> "$GITHUB_ENV"
+          {
+            echo "MACOS_CC=${CC_BIN}"
+            echo "MACOS_CXX=${CXX_BIN}"
+            echo "MACOS_FC=${FC_BIN}"
+            echo "MACOS_F77=${FC_BIN}"
+            echo "MACOS_F90=${FC_BIN}"
+          } >> "$GITHUB_ENV"
 
       - name: Setup Windows MSYS2
         if: matrix.platform[1] == 'win_amd64'
@@ -196,7 +198,7 @@ jobs:
         env:
           CIBW_BUILD: ${{ matrix.python }}-${{ matrix.platform[1] }}
           CIBW_SKIP: "*-musllinux*"
-          CIBW_PRERELEASE_PYTHONS: "true"
+          CIBW_ENABLE: "cpython-prerelease"
           CIBW_TEST_REQUIRES: pytest
           CIBW_TEST_COMMAND: python -B -m pytest -p no:cacheprovider {project}/tests
           CIBW_BUILD_VERBOSITY: 1

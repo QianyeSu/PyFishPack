@@ -1278,7 +1278,7 @@ def spectral_transform(
         result = out.reshape(moved.shape)
         if normalize and inverse:
             result = result / moved.shape[-1]
-        return np.moveaxis(result, -1, axis)
+        return np.asarray(np.moveaxis(result, -1, axis), dtype=np.complex128)
 
     method = real_methods.get((transform, inverse))
     if method is None:
@@ -1296,7 +1296,7 @@ def spectral_transform(
     result = out.reshape(moved.shape)
     if normalize and inverse and transform == "rfft":
         result = result / moved.shape[-1]
-    return np.moveaxis(result, -1, axis)
+    return np.asarray(np.moveaxis(result, -1, axis), dtype=np.float64)
 
 
 def _resolve_labeled_dims(
