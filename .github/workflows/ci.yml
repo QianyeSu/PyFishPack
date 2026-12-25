@@ -1,0 +1,261 @@
+name: CI
+
+on:
+  push:
+    branches: [main, dev]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.head_ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  PYTHONDONTWRITEBYTECODE: "1"
+
+jobs:
+  hygiene-check:
+    name: Hygiene (ruff, mypy, actionlint, privacy)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Lint Python with Ruff
+        uses: astral-sh/ruff-action@v3
+        with:
+          args: "check --no-cache PyFishPack tools tests setup.py"
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Static type check with Mypy
+        run: |
+          set -euo pipefail
+          python -B -m pip install --upgrade pip pyyaml mypy numpy xarray
+          python -B -m mypy --config-file pyproject.toml --no-incremental --cache-dir /dev/null PyFishPack tools tests
+
+      - name: Lint GitHub Actions workflows with actionlint
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/actionlint"
+          gh release download --repo rhysd/actionlint --pattern '*_linux_amd64.tar.gz' --dir "$RUNNER_TEMP/actionlint"
+          tar -xzf "$RUNNER_TEMP/actionlint"/*_linux_amd64.tar.gz -C "$RUNNER_TEMP/actionlint" actionlint
+          "$RUNNER_TEMP/actionlint/actionlint"
+
+      - name: Privacy, YAML, and workflow guardrail scan
+        run: |
+          set -euo pipefail
+          python3 -B - <<'PY'
+          import pathlib
+          import re
+          import subprocess
+          import tomllib
+          import yaml
+
+          tomllib.loads(pathlib.Path("pyproject.toml").read_text(encoding="utf-8"))
+          for wf in sorted(pathlib.Path(".github/workflows").glob("*.yml")):
+              wf_text = wf.read_text(encoding="utf-8")
+              yaml.safe_load(wf_text)
+              assert ("|" + "| true") not in wf_text, f"Forbidden error masking in {wf}"
+
+          forbidden_literals = [
+              "/" + "Users/",
+              "/" + "Volumes/",
+              "gdou_" + "sugon",
+              "qy" + "su",
+          ]
+          forbidden_re = re.compile(r"\bcompute\d+\b")
+          tracked = subprocess.check_output(["git", "ls-files"], text=True).splitlines()
+          for rel in tracked:
+              path = pathlib.Path(rel)
+              if not path.is_file() or path.suffix in {".pdf", ".png", ".svg"}:
+                  continue
+              text = path.read_text(encoding="utf-8", errors="ignore")
+              for tok in forbidden_literals:
+                  assert tok not in text, f"Forbidden private string {tok!r} in {rel}"
+              m = forbidden_re.search(text)
+              assert m is None, f"Forbidden private host token {m.group(0)!r} in {rel}"
+          print("HYGIENE_GUARDRAILS_OK")
+          PY
+
+  test:
+    name: Build wheel & pytest (${{ matrix.os }} / Python ${{ matrix.python-version }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-24.04, macos-15, windows-latest]
+        python-version: ["3.10", "3.12", "3.14"]
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ matrix.python-version }}
+
+      - name: Install Linux toolchain
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gfortran ninja-build pkg-config
+
+      - name: Install macOS toolchain
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          export HOMEBREW_NO_AUTO_UPDATE=1
+          brew list gcc >/dev/null 2>&1 || brew install gcc
+          GCC_PREFIX="$(brew --prefix gcc)"
+          GCC_BIN_DIR="${GCC_PREFIX}/bin"
+          C_BIN="$(compgen -G "${GCC_BIN_DIR}/gcc-[0-9]*" | sort -V | tail -1)"
+          CXX_BIN="$(compgen -G "${GCC_BIN_DIR}/g++-[0-9]*" | sort -V | tail -1)"
+          F_BIN="$(compgen -G "${GCC_BIN_DIR}/gfortran-[0-9]*" | sort -V | tail -1)"
+          test -n "${C_BIN}"
+          test -n "${CXX_BIN}"
+          test -n "${F_BIN}"
+          echo "${GCC_BIN_DIR}" >> "$GITHUB_PATH"
+          {
+            echo "CC=${C_BIN}"
+            echo "CXX=${CXX_BIN}"
+            echo "FC=${F_BIN}"
+            echo "F77=${F_BIN}"
+            echo "F90=${F_BIN}"
+          } >> "$GITHUB_ENV"
+
+      - name: Install Windows MSYS2 toolchain
+        if: runner.os == 'Windows'
+        uses: msys2/setup-msys2@v2
+        with:
+          msystem: UCRT64
+          update: true
+          install: >-
+            mingw-w64-ucrt-x86_64-gcc
+            mingw-w64-ucrt-x86_64-gcc-fortran
+            mingw-w64-ucrt-x86_64-pkgconf
+
+      - name: Configure Windows toolchain
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = "Stop"
+          function Resolve-MsysTool([string]$name) {
+            $candidates = @(
+              (Join-Path $env:RUNNER_TEMP "msys64\ucrt64\bin\$name.exe"),
+              "D:\a\_temp\msys64\ucrt64\bin\$name.exe",
+              "C:\msys64\ucrt64\bin\$name.exe"
+            )
+            foreach ($candidate in $candidates) {
+              if (Test-Path $candidate) {
+                return (Resolve-Path $candidate).Path
+              }
+            }
+            throw "Could not resolve MSYS2 UCRT64 tool: $name.exe"
+          }
+          $gcc = Resolve-MsysTool "gcc"
+          $gxx = Resolve-MsysTool "g++"
+          $gfortran = Resolve-MsysTool "gfortran"
+          $pkgConfig = Resolve-MsysTool "pkg-config"
+          $ucrtBin = Split-Path $gcc -Parent
+          $ucrtBin | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+          "UCRT_BIN=$ucrtBin" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "CC=$($gcc -replace '\\','/')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "CXX=$($gxx -replace '\\','/')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "FC=$($gfortran -replace '\\','/')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "F77=$($gfortran -replace '\\','/')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "F90=$($gfortran -replace '\\','/')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+          "PKG_CONFIG=$($pkgConfig -replace '\\','/')" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Build and verify wheel (Unix)
+        if: runner.os != 'Windows'
+        env:
+          PIP_PREFER_BINARY: "1"
+          PIP_ONLY_BINARY: "numpy"
+        run: |
+          set -euo pipefail
+          python -B -m pip install --upgrade pip setuptools wheel meson ninja numpy pytest xarray
+          python -B -m pip wheel --no-deps --no-build-isolation -w dist .
+          python -B - <<'PY'
+          import pathlib
+          import re
+          import zipfile
+
+          whl = next(pathlib.Path("dist").glob("*.whl"))
+          allow = re.compile(
+              r"^(PyFishPack/([^/]+\.py|fishpack[^/]*|_dummy[^/]*|\.dylibs/[^/]+\.dylib)|[Pp]y[Ff]ish[Pp]ack\.libs/([^/]+\.(so(\.[^/]+)*|dll)|\.load-order-[^/]+)|[Pp]y[Ff]ish[Pp]ack-[^/]+\.dist-info/.+)$"
+          )
+          forbidden_suffixes = (".f90", ".c", ".pyf", ".f", ".o", ".pyc")
+          with zipfile.ZipFile(whl) as zf:
+              names = zf.namelist()
+              assert "PyFishPack/__init__.py" in names
+              assert "PyFishPack/apps.py" in names
+              assert any(n.startswith("PyFishPack/fishpack") and n.endswith(".so") for n in names), names
+              for name in names:
+                  if name.endswith("/"):
+                      continue
+                  assert allow.match(name), f"Disallowed wheel entry in {whl.name}: {name}"
+                  assert not name.endswith(forbidden_suffixes) and "meson.build" not in name and "__pycache__" not in name
+          print(f"Verified wheel: {whl.name}")
+          PY
+          python -B -m pip install --no-deps --force-reinstall dist/*.whl
+          mv PyFishPack _PyFishPack_src
+
+      - name: Build and verify wheel (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        env:
+          PIP_PREFER_BINARY: "1"
+          PIP_ONLY_BINARY: "numpy"
+        run: |
+          $ErrorActionPreference = "Stop"
+          python -B -m pip install --upgrade pip setuptools wheel meson ninja numpy delvewheel pytest xarray
+          python -B -m pip wheel --no-deps --no-build-isolation -w dist-raw .
+          $rawWhl = (Get-ChildItem dist-raw\*.whl | Select-Object -First 1).FullName
+          python -B -m delvewheel repair --add-path "$env:UCRT_BIN" -w dist $rawWhl
+          $whl = (Get-ChildItem dist\*.whl | Select-Object -First 1).FullName
+          @'
+          import pathlib
+          import re
+          import zipfile
+
+          whl = next(pathlib.Path("dist").glob("*.whl"))
+          allow = re.compile(
+              r"^(PyFishPack/([^/]+\.py|fishpack[^/]*|_dummy[^/]*|\.dylibs/[^/]+\.dylib)|[Pp]y[Ff]ish[Pp]ack\.libs/([^/]+\.(so(\.[^/]+)*|dll)|\.load-order-[^/]+)|[Pp]y[Ff]ish[Pp]ack-[^/]+\.dist-info/.+)$"
+          )
+          forbidden_suffixes = (".f90", ".c", ".pyf", ".f", ".o", ".pyc")
+          with zipfile.ZipFile(whl) as zf:
+              names = zf.namelist()
+              assert "PyFishPack/__init__.py" in names
+              assert "PyFishPack/apps.py" in names
+              assert any(n.startswith("PyFishPack/fishpack") and n.endswith(".pyd") for n in names), names
+              for name in names:
+                  if name.endswith("/"):
+                      continue
+                  assert allow.match(name), f"Disallowed wheel entry in {whl.name}: {name}"
+                  assert not name.endswith(forbidden_suffixes) and "meson.build" not in name and "__pycache__" not in name
+          print(f"Verified wheel: {whl.name}")
+          '@ | python -B -
+          python -B -m pip install --no-deps --force-reinstall $whl
+          Rename-Item PyFishPack _PyFishPack_src
+
+      - name: Run pytest and backend verification
+        run: |
+          python -B -m pytest -p no:cacheprovider -v tests/
+          python -B tools/verify_modern_backend.py --skip-xinvert

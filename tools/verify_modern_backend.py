@@ -481,15 +481,15 @@ def check_poistg_example(pyfishpack: Any) -> dict[str, Any]:
 
 def check_pois3d_example(pyfishpack: Any) -> dict[str, Any]:
     fishpack = pyfishpack.fishpack
-    l, m, n = 30, 30, 10
-    ldimf, mdimf = l + 2, m + 3
-    dx = 2.0 * math.pi / l
+    nx, m, n = 30, 30, 10
+    ldimf, mdimf = nx + 2, m + 3
+    dx = 2.0 * math.pi / nx
     dy = 2.0 * math.pi / m
     dz = 1.0 / n
     dz2 = 1.0 / dz**2
     c1 = 1.0 / dx**2
     c2 = 1.0 / dy**2
-    x = -math.pi + np.arange(l, dtype=np.float64) * dx
+    x = -math.pi + np.arange(nx, dtype=np.float64) * dx
     y = -math.pi + np.arange(m, dtype=np.float64) * dy
     z = np.zeros(n, dtype=np.float64)
 
@@ -512,12 +512,12 @@ def check_pois3d_example(pyfishpack: Any) -> dict[str, Any]:
     sinx = np.sin(x)
     siny = np.sin(y)
     for k in range(1, n):
-        f[:l, :m, k] = 2.0 * sinx[:, None] * siny[None, :] * (1.0 + z[k]) ** 4
-    f[:l, :m, 0] = (10.0 + 8.0 / dz) * sinx[:, None] * siny[None, :]
-    f[:l, :m, n - 1] -= c[n - 1] * 16.0 * sinx[:, None] * siny[None, :]
+        f[:nx, :m, k] = 2.0 * sinx[:, None] * siny[None, :] * (1.0 + z[k]) ** 4
+    f[:nx, :m, 0] = (10.0 + 8.0 / dz) * sinx[:, None] * siny[None, :]
+    f[:nx, :m, n - 1] -= c[n - 1] * 16.0 * sinx[:, None] * siny[None, :]
     c[n - 1] = 0.0
 
-    solution, ierror = fishpack.pois3d(0, l, c1, 0, m, c2, 1, n, a, b, c, f)
+    solution, ierror = fishpack.pois3d(0, nx, c1, 0, m, c2, 1, n, a, b, c, f)
     if ierror != 0:
         raise AssertionError(f"pois3d returned ierror={ierror}")
     exact = (
@@ -525,7 +525,7 @@ def check_pois3d_example(pyfishpack: Any) -> dict[str, Any]:
         * siny[None, :, None]
         * (1.0 + z[None, None, :]) ** 4
     )
-    error = float(np.max(np.abs(exact - solution[:l, :m, :n])))
+    error = float(np.max(np.abs(exact - solution[:nx, :m, :n])))
     return _assert_close("pois3d UCAR example error", error, 0.293277049861086e-1, 5e-12)
 
 
@@ -625,19 +625,19 @@ def check_hstcrt_example(pyfishpack: Any) -> dict[str, Any]:
 
 def check_hw3crt_example(pyfishpack: Any) -> dict[str, Any]:
     fishpack = pyfishpack.fishpack
-    l, m, n = 10, 40, 15
-    lp1, mp1, np1 = l + 1, m + 1, n + 1
+    nx, m, n = 10, 40, 15
+    lp1, mp1, np1 = nx + 1, m + 1, n + 1
     xs, xf = 0.0, 1.0
     ys, yf = 0.0, 2.0 * math.pi
     zs, zf = 0.0, 0.5 * math.pi
     lbdcnd, mbdcnd, nbdcnd = 1, 0, 2
     elmbda = -3.0
-    dx = (xf - xs) / l
+    dx = (xf - xs) / nx
     dy = (yf - ys) / m
     dz = (zf - zs) / n
     del dx, dy, dz
 
-    x = xs + np.arange(lp1, dtype=np.float64) * ((xf - xs) / l)
+    x = xs + np.arange(lp1, dtype=np.float64) * ((xf - xs) / nx)
     y = ys + np.arange(mp1, dtype=np.float64) * ((yf - ys) / m)
     z = zs + np.arange(np1, dtype=np.float64) * ((zf - zs) / n)
 
@@ -647,12 +647,12 @@ def check_hw3crt_example(pyfishpack: Any) -> dict[str, Any]:
 
     for k in range(np1):
         rhs[0, :, k] = 0.0
-        rhs[l, :, k] = np.sin(y) * np.cos(z[k])
+        rhs[nx, :, k] = np.sin(y) * np.cos(z[k])
     rhs[:, :, 0] = (x[:, None] ** 4) * np.sin(y)[None, :]
-    rhs[1:l, :, 1:np1] = (
+    rhs[1:nx, :, 1:np1] = (
         4.0
-        * (x[1:l, None, None] ** 2)
-        * (3.0 - x[1:l, None, None] ** 2)
+        * (x[1:nx, None, None] ** 2)
+        * (3.0 - x[1:nx, None, None] ** 2)
         * np.sin(y)[None, :, None]
         * np.cos(z)[None, None, 1:np1]
     )
@@ -660,7 +660,7 @@ def check_hw3crt_example(pyfishpack: Any) -> dict[str, Any]:
     solution, pertrb, ierror = fishpack.hw3crt(
         xs,
         xf,
-        l,
+        nx,
         lbdcnd,
         dummy,
         dummy,

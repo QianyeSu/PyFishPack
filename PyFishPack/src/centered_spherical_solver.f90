@@ -593,6 +593,7 @@ contains
         real(wp)    :: dphi2, edp2, dth2, cp, wpp, fim1, theta, t1, at, ct, wts, wtf
         real(wp)    :: wps, wpf, fjj, cf, summation, sum1, hne, yhld, sum2, dfn, dnn, dsn
         real(wp)    :: cnp, hld, dfs, dss, dns, csp, rtn, rts, den
+        real(wp), allocatable :: y_buf(:,:)
         type(CenteredCyclicReductionUtility) :: util
 
         mp1 = m + 1
@@ -844,17 +845,20 @@ contains
             f(i,jps:jpf) = cf*f(i,jps:jpf)
         end do
 
+        allocate(y_buf(munk, nunk))
+        y_buf = f(its:itf,jps:jpf)
         call_arguments: associate( &
-            a_arg => am(its:), &
-            b_arg => bm(its:), &
-            c_arg => cm(its:), &
-            y_arg => f(its:,jps:) &
+            a_arg => am(its:itf), &
+            b_arg => bm(its:itf), &
+            c_arg => cm(its:itf) &
             )
 
             ! Invoke genbun_lower_routine solver
             call util%genbun_lower_routine(nbdcnd, nunk, 1, munk, a_arg, b_arg, c_arg, &
-                idimf, y_arg, error_flag, d)
+                munk, y_buf, error_flag, d)
         end associate call_arguments
+        f(its:itf,jps:jpf) = y_buf
+        deallocate(y_buf)
 
         ! Check error flag
         if (error_flag /= 0) then

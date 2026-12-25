@@ -435,6 +435,7 @@ contains
         integer(ip) :: local_error_flag, i1
         real(wp)    :: dr, half_dr, dr2, dth, dth2
         real(wp)    :: a1, r, a2, s, s1, s2
+        real(wp), allocatable :: y_buf(:,:)
         type(CenteredCyclicReductionUtility) :: util
 
         mp1 = m + 1
@@ -620,8 +621,12 @@ contains
         ! Solve the system of equations.
         local_error_flag = 0
         i1 = 1
-        call util%genbun_lower_routine(nbdcnd, nunk, i1, munk, w(1:), w(id2+1:), w(id3+1:), &
-            idimf, f(mstart:, nstart:), local_error_flag, w(id4+1:))
+        allocate(y_buf(munk, nunk))
+        y_buf = f(mstart:mstop, nstart:nstop)
+        call util%genbun_lower_routine(nbdcnd, nunk, i1, munk, w(1:munk), w(id2+1:id2+munk), w(id3+1:id3+munk), &
+            munk, y_buf, local_error_flag, w(id4+1:))
+        f(mstart:mstop, nstart:nstop) = y_buf
+        deallocate(y_buf)
 
         if (local_error_flag /= 0) then
             error stop 'fishpack library: genbun_lower_routine call failed in hwscyl_lower_routine'

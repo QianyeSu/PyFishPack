@@ -35,6 +35,8 @@ classifiers = [
     "Programming Language :: Python :: 3.11",
     "Programming Language :: Python :: 3.12",
     "Programming Language :: Python :: 3.13",
+    "Programming Language :: Python :: 3.14",
+    "Programming Language :: Python :: 3.15",
     "Programming Language :: Fortran",
     "Operating System :: OS Independent",
 ]
@@ -64,18 +66,24 @@ build = [
 
 [tool.setuptools]
 packages = ["PyFishPack"]
+include-package-data = false
 
 [tool.setuptools.package-data]
 "PyFishPack" = [
     "*.pyd",
     "*.so",
     "*.dylib",
-    "src/*.c",
-    "src/*.f90",
-    "src/*.pyf",
-    "src/archive/f77/*.f",
-    "src/archive/f77/Makefile",
+]
+
+[tool.setuptools.exclude-package-data]
+"PyFishPack" = [
+    "*.c",
+    "*.f90",
+    "*.pyf",
+    "*.f",
     "meson.build",
+    "src/*",
+    "examples/*",
 ]
 
 # Tool configurations for code quality
@@ -131,8 +139,17 @@ exclude = [
 ]
 max-complexity = 10
 
+[tool.ruff]
+target-version = "py39"
+line-length = 110
+extend-exclude = ["PyFishPack/build", "build", "dist", "docs"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+ignore = ["E501"]
+
 [tool.mypy]
-python_version = "3.9"
+python_version = "3.10"
 warn_return_any = true
 warn_unused_configs = true
 disallow_untyped_defs = false
@@ -145,6 +162,8 @@ warn_unused_ignores = true
 warn_no_return = true
 warn_unreachable = true
 ignore_missing_imports = true
+files = ["PyFishPack", "tools", "tests"]
+exclude = ["^PyFishPack/build/", "^build/"]
 
 [tool.pytest.ini_options]
 minversion = "6.0"
@@ -152,10 +171,6 @@ addopts = [
     "-ra",
     "--strict-markers",
     "--strict-config",
-    "--cov=PyFishPack",
-    "--cov-report=term-missing",
-    "--cov-report=html",
-    "--cov-report=xml",
 ]
 testpaths = ["tests"]
 python_files = ["test_*.py"]
