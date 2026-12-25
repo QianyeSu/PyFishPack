@@ -1,0 +1,5 @@
+include LICENSE README.md pyproject.toml setup.py
+include PyFishPack/meson.build
+include PyFishPack/_dummy.c
+recursive-include PyFishPack/src *.c *.f90 *.pyf *.f Makefile
+recursive-include tests *.py

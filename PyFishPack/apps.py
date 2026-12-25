@@ -1299,6 +1299,44 @@ def spectral_transform(
     return np.moveaxis(result, -1, axis)
 
 
+def _resolve_labeled_dims(
+    field: Any,
+    dims: Sequence[str] | Sequence[int] | None,
+    ndim: int,
+    context: str,
+) -> tuple[str, ...]:
+    if dims is None:
+        if field.ndim < ndim:
+            raise ValueError(f"dims must be supplied for xarray inputs with fewer than {ndim} dimensions")
+        raw_dims = field.dims[-ndim:]
+    else:
+        raw_dims = dims
+    if len(raw_dims) != ndim:
+        raise ValueError(f"{context} requires {ndim} dimensions")
+    if not all(isinstance(dim, str) for dim in raw_dims):
+        raise TypeError(f"{context} requires dimension names")
+    return tuple(str(dim) for dim in raw_dims)
+
+
+def _resolve_ndarray_axes(
+    axes: Sequence[str] | Sequence[int] | None,
+    arr_ndim: int,
+    ndim: int,
+    context: str,
+) -> tuple[int, ...]:
+    if axes is None:
+        axes_tuple = tuple(arr_ndim - ndim + i for i in range(ndim))
+    else:
+        if len(axes) != ndim:
+            raise ValueError(f"{context} requires {ndim} inversion axes")
+        if not all(isinstance(axis, int) for axis in axes):
+            raise TypeError(f"{context} requires integer axes")
+        axes_tuple = tuple(int(axis) % arr_ndim for axis in axes)
+    if len(set(axes_tuple)) != ndim:
+        raise ValueError("inversion axes must be distinct")
+    return axes_tuple
+
+
 def _require_dataarray(field: Any, func_name: str) -> None:
     if not _is_dataarray(field):
         raise NotImplementedError(f"{func_name} currently requires an xarray.DataArray input")
@@ -1564,22 +1602,17 @@ def _invert_standard_2d_labeled(
     icbc: Any,
     coefficients: tuple[Any, Any, Any],
 ) -> Any:
-    if dims is None:
-        if field.ndim < 2:
-            raise ValueError("dims must be supplied for xarray inputs with fewer than 2 dimensions")
-        dims = field.dims[-2:]
-    if len(dims) != 2 or not all(isinstance(dim, str) for dim in dims):
-        raise TypeError("xarray standard-form inversion requires two dimension names")
-    mask_f, init_s, _zero = _mask_labeled_field(field, dims, iparams, bcs, icbc)
-    dy, dx = _spacing_for_labeled(mask_f, (dims[0], dims[1]), spacing)
-    coefs = tuple(_as_labeled_like(coef, mask_f) for coef in coefficients)
+    dim_names = _resolve_labeled_dims(field, dims, 2, "xarray standard-form inversion")
+    mask_f, init_s, _zero = _mask_labeled_field(field, dim_names, iparams, bcs, icbc)
+    dy, dx = _spacing_for_labeled(mask_f, (dim_names[0], dim_names[1]), spacing)
+    c0, c1, c2 = (_as_labeled_like(coef, mask_f) for coef in coefficients)
     solved = _solve_sor2d_labeled(
         init_s,
-        coefs[0],
-        coefs[1],
-        coefs[2],
+        c0,
+        c1,
+        c2,
         mask_f,
-        dims=dims,
+        dims=dim_names,
         dy=dy,
         dx=dx,
         bcs=bcs,
@@ -1601,14 +1634,7 @@ def _invert_standard_2d_ndarray(
     arr = np.asarray(field, dtype=np.float64)
     if arr.ndim < 2:
         raise ValueError("standard-form inversion requires at least a two-dimensional array")
-    if axes is None:
-        axes_tuple = (arr.ndim - 2, arr.ndim - 1)
-    else:
-        if len(axes) != 2 or not all(isinstance(axis, int) for axis in axes):
-            raise TypeError("NumPy standard-form inversion requires two integer axes")
-        axes_tuple = tuple(axis % arr.ndim for axis in axes)
-    if axes_tuple[0] == axes_tuple[1]:
-        raise ValueError("inversion axes must be distinct")
+    axes_tuple = _resolve_ndarray_axes(axes, arr.ndim, 2, "NumPy standard-form inversion")
     dy, dx = _normalize_spacing(spacing)
     moved = np.moveaxis(arr, axes_tuple, (-2, -1))
     init = (
@@ -1622,14 +1648,14 @@ def _invert_standard_2d_ndarray(
         if coef_arr.ndim == arr.ndim and coef_arr.shape == arr.shape:
             coef_arr = np.moveaxis(coef_arr, axes_tuple, (-2, -1))
         moved_coefficients.append(coef_arr)
-    coef_arrays = tuple(
+    ca0, ca1, ca2 = (
         _broadcast_ndarray_coefficient(coef, moved.shape) for coef in moved_coefficients
     )
     solved = _solve_sor_standard2d_batched(
         init,
-        coef_arrays[0],
-        coef_arrays[1],
-        coef_arrays[2],
+        ca0,
+        ca1,
+        ca2,
         moved,
         dy=dy,
         dx=dx,
@@ -1687,22 +1713,17 @@ def _invert_standard_3d_labeled(
     icbc: Any,
     coefficients: tuple[Any, Any, Any],
 ) -> Any:
-    if dims is None:
-        if field.ndim < 3:
-            raise ValueError("dims must be supplied for xarray inputs with fewer than 3 dimensions")
-        dims = field.dims[-3:]
-    if len(dims) != 3 or not all(isinstance(dim, str) for dim in dims):
-        raise TypeError("xarray standard-form 3D inversion requires three dimension names")
-    mask_f, init_s, _zero = _mask_labeled_field(field, dims, iparams, bcs, icbc)
-    dz, dy, dx = _spacing_for_labeled3d(mask_f, (dims[0], dims[1], dims[2]), spacing)
-    coefs = tuple(_as_labeled_like(coef, mask_f) for coef in coefficients)
+    dim_names = _resolve_labeled_dims(field, dims, 3, "xarray standard-form 3D inversion")
+    mask_f, init_s, _zero = _mask_labeled_field(field, dim_names, iparams, bcs, icbc)
+    dz, dy, dx = _spacing_for_labeled3d(mask_f, (dim_names[0], dim_names[1], dim_names[2]), spacing)
+    c0, c1, c2 = (_as_labeled_like(coef, mask_f) for coef in coefficients)
     solved = _solve_sor3d_labeled(
         init_s,
-        coefs[0],
-        coefs[1],
-        coefs[2],
+        c0,
+        c1,
+        c2,
         mask_f,
-        dims=dims,
+        dims=dim_names,
         dz=dz,
         dy=dy,
         dx=dx,
@@ -1725,14 +1746,7 @@ def _invert_standard_3d_ndarray(
     arr = np.asarray(field, dtype=np.float64)
     if arr.ndim < 3:
         raise ValueError("standard-form 3D inversion requires at least a three-dimensional array")
-    if axes is None:
-        axes_tuple = (arr.ndim - 3, arr.ndim - 2, arr.ndim - 1)
-    else:
-        if len(axes) != 3 or not all(isinstance(axis, int) for axis in axes):
-            raise TypeError("NumPy standard-form 3D inversion requires three integer axes")
-        axes_tuple = tuple(axis % arr.ndim for axis in axes)
-    if len(set(axes_tuple)) != 3:
-        raise ValueError("inversion axes must be distinct")
+    axes_tuple = _resolve_ndarray_axes(axes, arr.ndim, 3, "NumPy standard-form 3D inversion")
 
     dz, dy, dx = _normalize_spacing3d(spacing)
     moved = np.moveaxis(arr, axes_tuple, (-3, -2, -1))
@@ -1747,14 +1761,14 @@ def _invert_standard_3d_ndarray(
         if coef_arr.ndim == arr.ndim and coef_arr.shape == arr.shape:
             coef_arr = np.moveaxis(coef_arr, axes_tuple, (-3, -2, -1))
         moved_coefficients.append(coef_arr)
-    coef_arrays = tuple(
+    ca0, ca1, ca2 = (
         _broadcast_ndarray_coefficient(coef, moved.shape) for coef in moved_coefficients
     )
     solved = _solve_sor_standard3d_batched(
         init,
-        coef_arrays[0],
-        coef_arrays[1],
-        coef_arrays[2],
+        ca0,
+        ca1,
+        ca2,
         moved,
         dz=dz,
         dy=dy,
@@ -1938,20 +1952,20 @@ def _invert_general_2d_labeled(
     icbc: Any,
     coefficients: tuple[Any, Any, Any, Any, Any, Any],
 ) -> Any:
-    if dims is None:
-        if field.ndim < 2:
-            raise ValueError("dims must be supplied for xarray inputs with fewer than 2 dimensions")
-        dims = field.dims[-2:]
-    if len(dims) != 2 or not all(isinstance(dim, str) for dim in dims):
-        raise TypeError("xarray general-form inversion requires two dimension names")
-    mask_f, init_s, zero = _mask_labeled_field(field, dims, iparams, bcs, icbc)
-    dy, dx = _spacing_for_labeled(mask_f, (dims[0], dims[1]), spacing)
-    coefs = tuple(_as_labeled_like(coef, mask_f) for coef in coefficients)
+    dim_names = _resolve_labeled_dims(field, dims, 2, "xarray general-form inversion")
+    mask_f, init_s, zero = _mask_labeled_field(field, dim_names, iparams, bcs, icbc)
+    dy, dx = _spacing_for_labeled(mask_f, (dim_names[0], dim_names[1]), spacing)
+    c0, c1, c2, c3, c4, c5 = (_as_labeled_like(coef, mask_f) for coef in coefficients)
     solved = _solve_sor_general2d_labeled(
         init_s,
-        *coefs,
+        c0,
+        c1,
+        c2,
+        c3,
+        c4,
+        c5,
         mask_f,
-        dims=dims,
+        dims=dim_names,
         dy=dy,
         dx=dx,
         bcs=bcs,
@@ -1973,14 +1987,7 @@ def _invert_general_2d_ndarray(
     arr = np.asarray(field, dtype=np.float64)
     if arr.ndim < 2:
         raise ValueError("general-form inversion requires at least a two-dimensional array")
-    if axes is None:
-        axes_tuple = (arr.ndim - 2, arr.ndim - 1)
-    else:
-        if len(axes) != 2 or not all(isinstance(axis, int) for axis in axes):
-            raise TypeError("NumPy general-form inversion requires two integer axes")
-        axes_tuple = tuple(axis % arr.ndim for axis in axes)
-    if axes_tuple[0] == axes_tuple[1]:
-        raise ValueError("inversion axes must be distinct")
+    axes_tuple = _resolve_ndarray_axes(axes, arr.ndim, 2, "NumPy general-form inversion")
     dy, dx = _normalize_spacing(spacing)
     moved = np.moveaxis(arr, axes_tuple, (-2, -1))
     init = np.zeros_like(moved) if icbc is None else np.moveaxis(np.asarray(icbc, dtype=np.float64), axes_tuple, (-2, -1))
@@ -1990,10 +1997,17 @@ def _invert_general_2d_ndarray(
         if coef_arr.ndim == arr.ndim and coef_arr.shape == arr.shape:
             coef_arr = np.moveaxis(coef_arr, axes_tuple, (-2, -1))
         moved_coefficients.append(coef_arr)
-    coef_arrays = tuple(_broadcast_ndarray_coefficient(coef, moved.shape) for coef in moved_coefficients)
+    ca0, ca1, ca2, ca3, ca4, ca5 = (
+        _broadcast_ndarray_coefficient(coef, moved.shape) for coef in moved_coefficients
+    )
     solved = _solve_sor_general2d_batched(
         init,
-        *coef_arrays,
+        ca0,
+        ca1,
+        ca2,
+        ca3,
+        ca4,
+        ca5,
         moved,
         dy=dy,
         dx=dx,
@@ -2051,20 +2065,21 @@ def _invert_general_3d_labeled(
     icbc: Any,
     coefficients: tuple[Any, Any, Any, Any, Any, Any, Any],
 ) -> Any:
-    if dims is None:
-        if field.ndim < 3:
-            raise ValueError("dims must be supplied for xarray inputs with fewer than 3 dimensions")
-        dims = field.dims[-3:]
-    if len(dims) != 3 or not all(isinstance(dim, str) for dim in dims):
-        raise TypeError("xarray general-form 3D inversion requires three dimension names")
-    mask_f, init_s, _zero = _mask_labeled_field(field, dims, iparams, bcs, icbc)
-    dz, dy, dx = _spacing_for_labeled3d(mask_f, (dims[0], dims[1], dims[2]), spacing)
-    coefs = tuple(_as_labeled_like(coef, mask_f) for coef in coefficients)
+    dim_names = _resolve_labeled_dims(field, dims, 3, "xarray general-form 3D inversion")
+    mask_f, init_s, _zero = _mask_labeled_field(field, dim_names, iparams, bcs, icbc)
+    dz, dy, dx = _spacing_for_labeled3d(mask_f, (dim_names[0], dim_names[1], dim_names[2]), spacing)
+    c0, c1, c2, c3, c4, c5, c6 = (_as_labeled_like(coef, mask_f) for coef in coefficients)
     solved = _solve_sor_general3d_labeled(
         init_s,
-        *coefs,
+        c0,
+        c1,
+        c2,
+        c3,
+        c4,
+        c5,
+        c6,
         mask_f,
-        dims=dims,
+        dims=dim_names,
         dz=dz,
         dy=dy,
         dx=dx,
@@ -2087,14 +2102,7 @@ def _invert_general_3d_ndarray(
     arr = np.asarray(field, dtype=np.float64)
     if arr.ndim < 3:
         raise ValueError("general-form 3D inversion requires at least a three-dimensional array")
-    if axes is None:
-        axes_tuple = (arr.ndim - 3, arr.ndim - 2, arr.ndim - 1)
-    else:
-        if len(axes) != 3 or not all(isinstance(axis, int) for axis in axes):
-            raise TypeError("NumPy general-form 3D inversion requires three integer axes")
-        axes_tuple = tuple(axis % arr.ndim for axis in axes)
-    if len(set(axes_tuple)) != 3:
-        raise ValueError("inversion axes must be distinct")
+    axes_tuple = _resolve_ndarray_axes(axes, arr.ndim, 3, "NumPy general-form 3D inversion")
 
     dz, dy, dx = _normalize_spacing3d(spacing)
     moved = np.moveaxis(arr, axes_tuple, (-3, -2, -1))
@@ -2109,12 +2117,18 @@ def _invert_general_3d_ndarray(
         if coef_arr.ndim == arr.ndim and coef_arr.shape == arr.shape:
             coef_arr = np.moveaxis(coef_arr, axes_tuple, (-3, -2, -1))
         moved_coefficients.append(coef_arr)
-    coef_arrays = tuple(
+    ca0, ca1, ca2, ca3, ca4, ca5, ca6 = (
         _broadcast_ndarray_coefficient(coef, moved.shape) for coef in moved_coefficients
     )
     solved = _solve_sor_general3d_batched(
         init,
-        *coef_arrays,
+        ca0,
+        ca1,
+        ca2,
+        ca3,
+        ca4,
+        ca5,
+        ca6,
         moved,
         dz=dz,
         dy=dy,
@@ -2401,20 +2415,23 @@ def _invert_biharmonic_2d_labeled(
     icbc: Any,
     coefficients: tuple[Any, Any, Any, Any, Any, Any, Any, Any, Any],
 ) -> Any:
-    if dims is None:
-        if field.ndim < 2:
-            raise ValueError("dims must be supplied for xarray inputs with fewer than 2 dimensions")
-        dims = field.dims[-2:]
-    if len(dims) != 2 or not all(isinstance(dim, str) for dim in dims):
-        raise TypeError("xarray biharmonic inversion requires two dimension names")
-    mask_f, init_s, _zero = _mask_labeled_field(field, dims, iparams, bcs, icbc)
-    dy, dx = _spacing_for_labeled(mask_f, (dims[0], dims[1]), spacing)
-    coefs = tuple(_as_labeled_like(coef, mask_f) for coef in coefficients)
+    dim_names = _resolve_labeled_dims(field, dims, 2, "xarray biharmonic inversion")
+    mask_f, init_s, _zero = _mask_labeled_field(field, dim_names, iparams, bcs, icbc)
+    dy, dx = _spacing_for_labeled(mask_f, (dim_names[0], dim_names[1]), spacing)
+    c0, c1, c2, c3, c4, c5, c6, c7, c8 = (_as_labeled_like(coef, mask_f) for coef in coefficients)
     solved = _solve_sor_biharmonic2d_labeled(
         init_s,
-        *coefs,
+        c0,
+        c1,
+        c2,
+        c3,
+        c4,
+        c5,
+        c6,
+        c7,
+        c8,
         mask_f,
-        dims=dims,
+        dims=dim_names,
         dy=dy,
         dx=dx,
         bcs=bcs,
@@ -2436,14 +2453,7 @@ def _invert_biharmonic_2d_ndarray(
     arr = np.asarray(field, dtype=np.float64)
     if arr.ndim < 2:
         raise ValueError("biharmonic inversion requires at least a two-dimensional array")
-    if axes is None:
-        axes_tuple = (arr.ndim - 2, arr.ndim - 1)
-    else:
-        if len(axes) != 2 or not all(isinstance(axis, int) for axis in axes):
-            raise TypeError("NumPy biharmonic inversion requires two integer axes")
-        axes_tuple = tuple(axis % arr.ndim for axis in axes)
-    if axes_tuple[0] == axes_tuple[1]:
-        raise ValueError("inversion axes must be distinct")
+    axes_tuple = _resolve_ndarray_axes(axes, arr.ndim, 2, "NumPy biharmonic inversion")
     dy, dx = _normalize_spacing(spacing)
     moved = np.moveaxis(arr, axes_tuple, (-2, -1))
     init = np.zeros_like(moved) if icbc is None else np.moveaxis(np.asarray(icbc, dtype=np.float64), axes_tuple, (-2, -1))
@@ -2453,10 +2463,20 @@ def _invert_biharmonic_2d_ndarray(
         if coef_arr.ndim == arr.ndim and coef_arr.shape == arr.shape:
             coef_arr = np.moveaxis(coef_arr, axes_tuple, (-2, -1))
         moved_coefficients.append(coef_arr)
-    coef_arrays = tuple(_broadcast_ndarray_coefficient(coef, moved.shape) for coef in moved_coefficients)
+    ca0, ca1, ca2, ca3, ca4, ca5, ca6, ca7, ca8 = (
+        _broadcast_ndarray_coefficient(coef, moved.shape) for coef in moved_coefficients
+    )
     solved = _solve_sor_biharmonic2d_batched(
         init,
-        *coef_arrays,
+        ca0,
+        ca1,
+        ca2,
+        ca3,
+        ca4,
+        ca5,
+        ca6,
+        ca7,
+        ca8,
         moved,
         dy=dy,
         dx=dx,
@@ -2778,7 +2798,8 @@ def _invert_constant_3d(
     if coords != "cartesian":
         raise NotImplementedError("only Cartesian constant-coefficient 3D equations are supported")
     params = dict(iParams or {})
-    bcs = _normalize_bcs_n(BCs if BCs is not None else params.get("BCs", None), 3)
+    bcs_raw = _normalize_bcs_n(BCs if BCs is not None else params.get("BCs", None), 3)
+    bcs: tuple[str, str, str] = (bcs_raw[0], bcs_raw[1], bcs_raw[2])
     if _is_dataarray(F):
         return _invert_constant_3d_labeled(
             F,
@@ -2806,21 +2827,14 @@ def _invert_poisson_labeled(
     spacing: Sequence[float] | None,
     raise_on_error: bool,
 ) -> Any:
-    if dims is None:
-        if field.ndim < 2:
-            raise ValueError("dims must be supplied for xarray inputs with fewer than 2 dimensions")
-        dims = field.dims[-2:]
-    if len(dims) != 2:
-        raise ValueError("invert_Poisson requires exactly two inversion dimensions")
-    if not all(isinstance(dim, str) for dim in dims):
-        raise TypeError("xarray inputs require dimension names in dims")
-    missing = [dim for dim in dims if dim not in field.dims]
+    dim_names = _resolve_labeled_dims(field, dims, 2, "invert_Poisson")
+    missing = [dim for dim in dim_names if dim not in field.dims]
     if missing:
         raise ValueError(f"dims not present in input DataArray: {missing}")
 
-    ydim, xdim = dims
+    ydim, xdim = dim_names
     dy, dx = _spacing_for_labeled(field, (ydim, xdim), spacing)
-    outer_dims = tuple(dim for dim in field.dims if dim not in dims)
+    outer_dims = tuple(dim for dim in field.dims if dim not in dim_names)
     transposed = field.transpose(*outer_dims, ydim, xdim)
 
     values = _solve_poisson_batched(
@@ -2852,16 +2866,7 @@ def _invert_poisson_ndarray(
     arr = np.asarray(field, dtype=np.float64)
     if arr.ndim < 2:
         raise ValueError("invert_Poisson requires at least a two-dimensional array")
-    if axes is None:
-        axes_tuple = (arr.ndim - 2, arr.ndim - 1)
-    else:
-        if len(axes) != 2:
-            raise ValueError("invert_Poisson requires exactly two inversion axes")
-        if not all(isinstance(axis, int) for axis in axes):
-            raise TypeError("NumPy inputs require integer axes or axes=None")
-        axes_tuple = tuple(axis % arr.ndim for axis in axes)
-    if axes_tuple[0] == axes_tuple[1]:
-        raise ValueError("inversion axes must be distinct")
+    axes_tuple = _resolve_ndarray_axes(axes, arr.ndim, 2, "invert_Poisson")
 
     dy, dx = _normalize_spacing(spacing)
     moved = np.moveaxis(arr, axes_tuple, (-2, -1))
@@ -2881,21 +2886,14 @@ def _invert_constant_2d_labeled(
     helmholtz: float,
     raise_on_error: bool,
 ) -> Any:
-    if dims is None:
-        if field.ndim < 2:
-            raise ValueError("dims must be supplied for xarray inputs with fewer than 2 dimensions")
-        dims = field.dims[-2:]
-    if len(dims) != 2:
-        raise ValueError("constant-coefficient inversion requires exactly two dimensions")
-    if not all(isinstance(dim, str) for dim in dims):
-        raise TypeError("xarray inputs require dimension names in dims")
-    missing = [dim for dim in dims if dim not in field.dims]
+    dim_names = _resolve_labeled_dims(field, dims, 2, "constant-coefficient inversion")
+    missing = [dim for dim in dim_names if dim not in field.dims]
     if missing:
         raise ValueError(f"dims not present in input DataArray: {missing}")
 
-    ydim, xdim = dims
+    ydim, xdim = dim_names
     dy, dx = _spacing_for_labeled(field, (ydim, xdim), spacing)
-    outer_dims = tuple(dim for dim in field.dims if dim not in dims)
+    outer_dims = tuple(dim for dim in field.dims if dim not in dim_names)
     transposed = field.transpose(*outer_dims, ydim, xdim)
     values = _solve_constant_2d_batched(
         transposed.values,
@@ -2929,16 +2927,7 @@ def _invert_constant_2d_ndarray(
     arr = np.asarray(field, dtype=np.float64)
     if arr.ndim < 2:
         raise ValueError("constant-coefficient inversion requires at least a two-dimensional array")
-    if axes is None:
-        axes_tuple = (arr.ndim - 2, arr.ndim - 1)
-    else:
-        if len(axes) != 2:
-            raise ValueError("constant-coefficient inversion requires exactly two inversion axes")
-        if not all(isinstance(axis, int) for axis in axes):
-            raise TypeError("NumPy inputs require integer axes or axes=None")
-        axes_tuple = tuple(axis % arr.ndim for axis in axes)
-    if axes_tuple[0] == axes_tuple[1]:
-        raise ValueError("inversion axes must be distinct")
+    axes_tuple = _resolve_ndarray_axes(axes, arr.ndim, 2, "constant-coefficient inversion")
 
     dy, dx = _normalize_spacing(spacing)
     moved = np.moveaxis(arr, axes_tuple, (-2, -1))
@@ -2963,21 +2952,14 @@ def _invert_constant_3d_labeled(
     coefficients: tuple[float, float, float],
     raise_on_error: bool,
 ) -> Any:
-    if dims is None:
-        if field.ndim < 3:
-            raise ValueError("dims must be supplied for xarray inputs with fewer than 3 dimensions")
-        dims = field.dims[-3:]
-    if len(dims) != 3:
-        raise ValueError("constant-coefficient 3D inversion requires exactly three dimensions")
-    if not all(isinstance(dim, str) for dim in dims):
-        raise TypeError("xarray inputs require dimension names in dims")
-    missing = [dim for dim in dims if dim not in field.dims]
+    dim_names = _resolve_labeled_dims(field, dims, 3, "constant-coefficient 3D inversion")
+    missing = [dim for dim in dim_names if dim not in field.dims]
     if missing:
         raise ValueError(f"dims not present in input DataArray: {missing}")
 
-    zdim, ydim, xdim = dims
+    zdim, ydim, xdim = dim_names
     dz, dy, dx = _spacing_for_labeled3d(field, (zdim, ydim, xdim), spacing)
-    outer_dims = tuple(dim for dim in field.dims if dim not in dims)
+    outer_dims = tuple(dim for dim in field.dims if dim not in dim_names)
     transposed = field.transpose(*outer_dims, zdim, ydim, xdim)
     values = _solve_constant_3d_batched(
         transposed.values,
@@ -3010,16 +2992,7 @@ def _invert_constant_3d_ndarray(
     arr = np.asarray(field, dtype=np.float64)
     if arr.ndim < 3:
         raise ValueError("constant-coefficient 3D inversion requires at least a three-dimensional array")
-    if axes is None:
-        axes_tuple = (arr.ndim - 3, arr.ndim - 2, arr.ndim - 1)
-    else:
-        if len(axes) != 3:
-            raise ValueError("constant-coefficient 3D inversion requires exactly three inversion axes")
-        if not all(isinstance(axis, int) for axis in axes):
-            raise TypeError("NumPy inputs require integer axes or axes=None")
-        axes_tuple = tuple(axis % arr.ndim for axis in axes)
-    if len(set(axes_tuple)) != 3:
-        raise ValueError("inversion axes must be distinct")
+    axes_tuple = _resolve_ndarray_axes(axes, arr.ndim, 3, "constant-coefficient 3D inversion")
 
     dz, dy, dx = _normalize_spacing3d(spacing)
     moved = np.moveaxis(arr, axes_tuple, (-3, -2, -1))
@@ -3270,7 +3243,7 @@ def _solve_constant_3d(
     )
     if raise_on_error and ierror != 0:
         raise RuntimeError(f"Fishpack pois3d failed with ierror={ierror}")
-    return np.asarray(solution_xyz).transpose(2, 1, 0)
+    return np.asarray(np.asarray(solution_xyz).transpose(2, 1, 0), dtype=np.float64)
 
 
 def _normalize_bcs(bcs: Sequence[str] | None) -> tuple[str, str]:

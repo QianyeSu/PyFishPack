@@ -4,7 +4,6 @@ Mixed build system with meson for Fortran modules
 """
 
 import os
-import sys
 import shutil
 import subprocess
 from pathlib import Path
@@ -12,7 +11,6 @@ from setuptools import setup, Extension, find_packages
 from setuptools.command.build_ext import build_ext
 from setuptools.command.develop import develop
 from setuptools.command.install import install
-import numpy as np
 
 # Check if we're in documentation build mode
 DOCS_BUILD_MODE = (
@@ -83,10 +81,8 @@ class MesonBuildExt(build_ext):
         # Determine target directory based on --inplace flag
         if self.inplace:
             print("DEBUG: --inplace detected, building to source directory")
-            fishpack_target = Path("PyFishPack") / "src"
         else:
             print("DEBUG: Building to build directory")
-            fishpack_target = Path(self.build_lib) / "PyFishPack"
 
         # Auto-discover meson modules based on directory structure
         # Each module should have a meson.build file
@@ -317,7 +313,7 @@ class MesonBuildExt(build_ext):
 
         # Look for meson.build file in PyFishPack directory
         if (pyfishpack_root / "meson.build").exists():
-            print(f"DEBUG: Discovered meson module: PyFishPack")
+            print("DEBUG: Discovered meson module: PyFishPack")
             modules.append(
                 {
                     "name": "PyFishPack",

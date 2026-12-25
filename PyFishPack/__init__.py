@@ -10,7 +10,7 @@ __version__ = "0.1.0"
 try:
     # Import the compiled fishpack extension
     from . import fishpack
-    from .apps import (
+    from .apps import (  # noqa: F401
         invert_3DOcean,
         invert_BrethertonHaidvogel,
         invert_Eliassen,
@@ -33,7 +33,7 @@ try:
 
     # Make commonly used functions available at package level
     # These will be available as PyFishPack.genbun, etc.
-    from .fishpack import *
+    from .fishpack import *  # noqa: F401, F403
 
     __all__ = [name for name in dir(fishpack) if not name.startswith('_')]
     __all__.extend([
