@@ -452,6 +452,7 @@ contains
         integer(ip) :: j, l, lp, k, i1, local_error_flag, iip
         real(wp)    :: dr, half_dr, dr2, dt, dt2
         real(wp)    :: a1, r, s2, a2, s, s1, ypole
+        real(wp), allocatable :: y_buf(:,:)
         type(CenteredCyclicReductionUtility) :: util
 
         mp1 = m + 1
@@ -659,16 +660,19 @@ contains
         !
         i1 = 1
         local_error_flag = 0
+        allocate(y_buf(munk, nunk))
+        y_buf = f(mstart:mstop,nstart:nstop)
         associate( &
             a_arg => w(1:munk), &
             b_arg => w(id2+1:id2+munk), &
             c_arg => w(id3+1:id3+munk), &
-            y_arg => f(mstart:mstop,nstart:nstop), &
             w_arg => w(id4+1:) &
             )
             call util%genbun_lower_routine(nbdcnd, nunk, i1, munk, a_arg, b_arg, c_arg, &
-                munk, y_arg, local_error_flag, w_arg)
+                munk, y_buf, local_error_flag, w_arg)
         end associate
+        f(mstart:mstop,nstart:nstop) = y_buf
+        deallocate(y_buf)
 
         ! Check error flag
         if (local_error_flag /= 0) then
