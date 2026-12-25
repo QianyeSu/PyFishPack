@@ -87,19 +87,18 @@ jobs:
           echo "version=$VERSION" >> "$GITHUB_OUTPUT"
 
   build_wheels:
-    name: Build wheel ${{ matrix.python }}-${{ matrix.platform[1] }}
+    name: Build wheels (${{ matrix.platform[1] }})
     needs: [preflight]
     runs-on: ${{ matrix.platform[0] }}
-    timeout-minutes: 60
+    timeout-minutes: 90
     strategy:
       fail-fast: false
       matrix:
         platform:
           - [ubuntu-24.04, manylinux_x86_64]
-          - [macos-15, macosx_arm64]
+          - [macos-14, macosx_arm64]
           - [macos-15-intel, macosx_x86_64]
           - [windows-2022, win_amd64]
-        python: ["cp39", "cp310", "cp311", "cp312", "cp313", "cp314", "cp315"]
 
     steps:
       - name: Checkout
@@ -136,6 +135,17 @@ jobs:
           test -n "${CXX_BIN}"
           test -n "${FC_BIN}"
 
+          LIBGFORTRAN="$("${FC_BIN}" -print-file-name=libgfortran.5.dylib)"
+          if [[ -f "${LIBGFORTRAN}" ]]; then
+            MINOS="$(otool -l "${LIBGFORTRAN}" | awk '$1 == "minos" {print $2; exit}')"
+          else
+            MINOS=""
+          fi
+          if [[ -z "${MINOS}" ]]; then
+            MINOS="$(sw_vers -productVersion | awk -F. '{print $1 ".0"}')"
+          fi
+          echo "Detected libgfortran minos=${MINOS}"
+
           echo "${GCC_BIN_DIR}" >> "$GITHUB_PATH"
           {
             echo "MACOS_CC=${CC_BIN}"
@@ -143,6 +153,7 @@ jobs:
             echo "MACOS_FC=${FC_BIN}"
             echo "MACOS_F77=${FC_BIN}"
             echo "MACOS_F90=${FC_BIN}"
+            echo "MACOS_DEPLOYMENT_TARGET=${MINOS}"
           } >> "$GITHUB_ENV"
 
       - name: Setup Windows MSYS2
@@ -196,7 +207,14 @@ jobs:
         with:
           output-dir: wheelhouse
         env:
-          CIBW_BUILD: ${{ matrix.python }}-${{ matrix.platform[1] }}
+          CIBW_BUILD: >-
+            cp39-${{ matrix.platform[1] }}
+            cp310-${{ matrix.platform[1] }}
+            cp311-${{ matrix.platform[1] }}
+            cp312-${{ matrix.platform[1] }}
+            cp313-${{ matrix.platform[1] }}
+            cp314-${{ matrix.platform[1] }}
+            cp315-${{ matrix.platform[1] }}
           CIBW_SKIP: "*-musllinux*"
           CIBW_ENABLE: "cpython-prerelease"
           CIBW_TEST_REQUIRES: pytest
@@ -212,7 +230,7 @@ jobs:
             PIP_PREFER_BINARY=1
             PIP_ONLY_BINARY=numpy
           CIBW_ENVIRONMENT_MACOS: >-
-            MACOSX_DEPLOYMENT_TARGET=11.0
+            MACOSX_DEPLOYMENT_TARGET=${{ env.MACOS_DEPLOYMENT_TARGET }}
             FC=${{ env.MACOS_FC }}
             F77=${{ env.MACOS_F77 }}
             F90=${{ env.MACOS_F90 }}
@@ -236,7 +254,6 @@ jobs:
       - name: Verify wheel allowlist & size budget
         shell: bash
         env:
-          PY_TAG: ${{ matrix.python }}
           PLAT_TAG: ${{ matrix.platform[1] }}
         run: |
           python -B - <<'PY'
@@ -246,41 +263,45 @@ jobs:
           import zipfile
 
           whls = sorted(pathlib.Path("wheelhouse").glob("*.whl"))
-          assert len(whls) == 1, f"Expected 1 wheel in wheelhouse/, found {[w.name for w in whls]}"
-          whl = whls[0]
-          py_tag = os.environ["PY_TAG"]
-          assert whl.name.split("-")[2] == py_tag, f"Expected {py_tag} wheel, got {whl.name}"
-          max_bytes = 25 * 1024 * 1024
-          assert whl.stat().st_size <= max_bytes, (
-              f"Wheel exceeds 25 MiB budget: {whl.name} ({whl.stat().st_size} bytes)"
+          expected_tags = {"cp39", "cp310", "cp311", "cp312", "cp313", "cp314", "cp315"}
+          assert len(whls) == len(expected_tags), (
+              f"Expected {len(expected_tags)} wheels in wheelhouse/, found {[w.name for w in whls]}"
           )
+          max_bytes = 25 * 1024 * 1024
           allow = re.compile(
               r"^(PyFishPack/([^/]+\.py|fishpack[^/]*|_dummy[^/]*|\.dylibs/[^/]+\.dylib)|[Pp]y[Ff]ish[Pp]ack\.libs/([^/]+\.(so(\.[^/]+)*|dll)|\.load-order-[^/]+)|[Pp]y[Ff]ish[Pp]ack-[^/]+\.dist-info/.+)$"
           )
           forbidden_suffixes = (".f90", ".c", ".pyf", ".f", ".o", ".pyc")
           ext_suffix = ".pyd" if os.environ["PLAT_TAG"] == "win_amd64" else ".so"
-          with zipfile.ZipFile(whl) as zf:
-              names = zf.namelist()
-              assert "PyFishPack/__init__.py" in names, f"Missing __init__.py in {whl.name}"
-              assert "PyFishPack/apps.py" in names, f"Missing apps.py in {whl.name}"
-              assert any(n.startswith("PyFishPack/fishpack") and n.endswith(ext_suffix) for n in names), (
-                  f"Missing compiled extension in {whl.name}: {names}"
+          built_tags = set()
+          for whl in whls:
+              built_tags.add(whl.name.split("-")[2])
+              assert whl.stat().st_size <= max_bytes, (
+                  f"Wheel exceeds 25 MiB budget: {whl.name} ({whl.stat().st_size} bytes)"
               )
-              for name in names:
-                  if name.endswith("/"):
-                      continue
-                  assert allow.match(name), f"Disallowed wheel entry in {whl.name}: {name}"
-                  assert not name.endswith(forbidden_suffixes), f"Forbidden source/bytecode in {whl.name}: {name}"
-                  assert "meson.build" not in name and "__pycache__" not in name, (
-                      f"Build/cache leak in {whl.name}: {name}"
+              with zipfile.ZipFile(whl) as zf:
+                  names = zf.namelist()
+                  assert "PyFishPack/__init__.py" in names, f"Missing __init__.py in {whl.name}"
+                  assert "PyFishPack/apps.py" in names, f"Missing apps.py in {whl.name}"
+                  assert any(n.startswith("PyFishPack/fishpack") and n.endswith(ext_suffix) for n in names), (
+                      f"Missing compiled extension in {whl.name}: {names}"
                   )
-          print(f"Verified wheel: {whl.name} ({whl.stat().st_size} bytes)")
+                  for name in names:
+                      if name.endswith("/"):
+                          continue
+                      assert allow.match(name), f"Disallowed wheel entry in {whl.name}: {name}"
+                      assert not name.endswith(forbidden_suffixes), f"Forbidden source/bytecode in {whl.name}: {name}"
+                      assert "meson.build" not in name and "__pycache__" not in name, (
+                          f"Build/cache leak in {whl.name}: {name}"
+                      )
+              print(f"Verified wheel: {whl.name} ({whl.stat().st_size} bytes)")
+          assert built_tags == expected_tags, f"Missing tags: {sorted(expected_tags - built_tags)}"
           PY
 
       - name: Upload wheels
         uses: actions/upload-artifact@v7
         with:
-          name: wheel-${{ matrix.python }}-${{ matrix.platform[1] }}
+          name: wheels-${{ matrix.platform[1] }}
           path: wheelhouse/*.whl
           if-no-files-found: error
 
