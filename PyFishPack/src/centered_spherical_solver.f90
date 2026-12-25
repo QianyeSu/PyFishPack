@@ -845,15 +845,15 @@ contains
         end do
 
         call_arguments: associate( &
-            a_arg => am(its:), &
-            b_arg => bm(its:), &
-            c_arg => cm(its:), &
-            y_arg => f(its:,jps:) &
+            a_arg => am(its:itf), &
+            b_arg => bm(its:itf), &
+            c_arg => cm(its:itf), &
+            y_arg => f(its:itf,jps:jpf) &
             )
 
             ! Invoke genbun_lower_routine solver
             call util%genbun_lower_routine(nbdcnd, nunk, 1, munk, a_arg, b_arg, c_arg, &
-                idimf, y_arg, error_flag, d)
+                munk, y_arg, error_flag, d)
         end associate call_arguments
 
         ! Check error flag

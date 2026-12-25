@@ -661,13 +661,13 @@ contains
         local_error_flag = 0
         associate( &
             a_arg => w(1:munk), &
-            b_arg => w(id2+1:id2+1+munk), &
-            c_arg => w(id3+1:id3+1+munk), &
-            y_arg => f(mstart:,nstart:nstart+nunk), &
+            b_arg => w(id2+1:id2+munk), &
+            c_arg => w(id3+1:id3+munk), &
+            y_arg => f(mstart:mstop,nstart:nstop), &
             w_arg => w(id4+1:) &
             )
             call util%genbun_lower_routine(nbdcnd, nunk, i1, munk, a_arg, b_arg, c_arg, &
-                idimf, y_arg, local_error_flag, w_arg)
+                munk, y_arg, local_error_flag, w_arg)
         end associate
 
         ! Check error flag

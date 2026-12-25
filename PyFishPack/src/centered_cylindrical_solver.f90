@@ -620,8 +620,8 @@ contains
         ! Solve the system of equations.
         local_error_flag = 0
         i1 = 1
-        call util%genbun_lower_routine(nbdcnd, nunk, i1, munk, w(1:), w(id2+1:), w(id3+1:), &
-            idimf, f(mstart:, nstart:), local_error_flag, w(id4+1:))
+        call util%genbun_lower_routine(nbdcnd, nunk, i1, munk, w(1:munk), w(id2+1:id2+munk), w(id3+1:id3+munk), &
+            munk, f(mstart:mstop, nstart:nstop), local_error_flag, w(id4+1:))
 
         if (local_error_flag /= 0) then
             error stop 'fishpack library: genbun_lower_routine call failed in hwscyl_lower_routine'

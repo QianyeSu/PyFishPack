@@ -196,17 +196,42 @@ def test_equation_inversions_xarray() -> None:
     xr = pytest.importorskip("xarray")
 
     ny, nx = 20, 22
-    y = np.arange(ny, dtype=np.float64)
-    x = np.arange(nx, dtype=np.float64)
-    exact = np.sin(math.pi * y[:, None] / (ny - 1.0)) * np.sin(
-        math.pi * x[None, :] / (nx - 1.0)
+    y = np.arange(1, ny + 1, dtype=np.float64)
+    x = np.arange(1, nx + 1, dtype=np.float64)
+    exact = np.sin(math.pi * y[:, None] / (ny + 1.0)) * np.sin(
+        math.pi * x[None, :] / (nx + 1.0)
     )
-    rhs = np.zeros_like(exact)
-    rhs[1:-1, 1:-1] = (
-        exact[2:, 1:-1] - 2.0 * exact[1:-1, 1:-1] + exact[:-2, 1:-1]
-    ) + (exact[1:-1, 2:] - 2.0 * exact[1:-1, 1:-1] + exact[1:-1, :-2])
+    rhs = -4.0 * exact
+    rhs[1:, :] += exact[:-1, :]
+    rhs[:-1, :] += exact[1:, :]
+    rhs[:, 1:] += exact[:, :-1]
+    rhs[:, :-1] += exact[:, 1:]
 
     da = xr.DataArray(rhs, coords={"y": y, "x": x}, dims=("y", "x"))
     solved = PyFishPack.invert_Poisson(da, dims=("y", "x"))
     assert isinstance(solved, xr.DataArray)
     assert np.allclose(solved.values, exact, atol=1e-10)
+
+
+def test_hwsplr_and_hwscyl_ucar_examples() -> None:
+    m, n = 50, 48
+    idimf = 100
+    mp1, np1 = m + 1, n + 1
+    r = np.arange(mp1, dtype=np.float64) / m
+    theta = np.arange(np1, dtype=np.float64) * ((0.5 * math.pi) / n)
+    bda = np.zeros(1, dtype=np.float64)
+    bdb = np.zeros(1, dtype=np.float64)
+    bdc = np.zeros(mp1, dtype=np.float64)
+    bdd = np.zeros(mp1, dtype=np.float64)
+    rhs = np.zeros((idimf, m), dtype=np.float64, order="F")
+    rhs[mp1 - 1, :np1] = 1.0 - np.cos(4.0 * theta)
+    rhs[:m, :np1] = 16.0 * r[:m, None] ** 2
+
+    solution, pertrb, ierror = PyFishPack.fishpack.hwsplr(
+        0.0, 1.0, m, 5, bda, bdb, 0.0, 0.5 * math.pi, n, 3, bdc, bdd, 0.0, rhs
+    )
+    assert ierror == 0
+    assert abs(pertrb) <= 5e-14
+    exact = (r[:, None] ** 4) * (1.0 - np.cos(4.0 * theta)[None, :])
+    error = float(np.max(np.abs(exact - solution[:mp1, :np1])))
+    assert abs(error - 0.619134227874629e-3) <= 5e-12

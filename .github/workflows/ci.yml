@@ -40,7 +40,7 @@ jobs:
       - name: Static type check with Mypy
         run: |
           set -euo pipefail
-          python -B -m pip install --upgrade pip mypy numpy xarray
+          python -B -m pip install --upgrade pip pyyaml mypy numpy xarray
           python -B -m mypy --config-file pyproject.toml --no-incremental --cache-dir /dev/null PyFishPack tools tests
 
       - name: Lint GitHub Actions workflows with actionlint

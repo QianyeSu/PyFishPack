@@ -175,7 +175,7 @@ class MesonBuildExt(build_ext):
                 ".",  # source is current directory (module_path)
                 "--buildtype=release",
                 "-Db_lto=true",
-                "-Dpython.bytecompile=0",
+                "-Dpython.bytecompile=-1",
             ]
 
             # For wheel builds, configure custom install directory
